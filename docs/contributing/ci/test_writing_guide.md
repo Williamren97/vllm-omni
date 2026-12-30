@@ -198,7 +198,7 @@ When `mark` is present, it must be an **array** with exactly one ``hardware_mark
 - Nightly CI perf steps: `--test-config-file tests/dfx/perf/tests/test_<model>_vllm_omni.json` (file selects cases; no `-m`)
 - Result filenames use **runtime** GPU detection (`get_runtime_resource_label`); `H100` is omitted on the default CI pool
 
-See [L4 performance test examples](./test_examples/l4_performance_tests.inc.md) for the full schema.
+See [L4 performance test examples](#34-execution-method-and-example) for the full schema.
 
 ### Add Support for a New Platform
 
