@@ -4614,6 +4614,38 @@ class TestFileValidationFunctions:
         non_existent = base_dir / "nonexistent.wav"
         assert _validate_path_within_directory(non_existent, base_dir) is True
 
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            pytest.param("alice", "alice", id="plain"),
+            pytest.param("  My Voice  ", "My Voice", id="trimmed"),
+            pytest.param("voice.v2", "voice.v2", id="inner-dot"),
+        ],
+    )
+    def test_validate_speaker_name_returns_trimmed_name(self, name, expected):
+        from vllm_omni.entrypoints.openai.serving_speech import _validate_speaker_name
+
+        assert _validate_speaker_name(name) == expected
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            pytest.param("", id="empty"),
+            pytest.param("   ", id="blank"),
+            pytest.param(".", id="dot"),
+            pytest.param(" .. ", id="parent-dir"),
+            pytest.param("../etc/passwd", id="parent-traversal"),
+            pytest.param("a/b", id="slash"),
+            pytest.param("a\\b", id="backslash"),
+            pytest.param("a\x00b", id="nul"),
+        ],
+    )
+    def test_validate_speaker_name_rejects_unsafe_names(self, name):
+        from vllm_omni.entrypoints.openai.serving_speech import _validate_speaker_name
+
+        with pytest.raises(ValueError, match="Invalid voice name"):
+            _validate_speaker_name(name)
+
 
 class TestStreamingProtocolValidation:
     """Unit tests for streaming validators in OpenAICreateSpeechRequest."""
@@ -5210,6 +5242,22 @@ class TestSpeechAudioFormatMetadata:
             return [c async for c in body]
 
         assert asyncio.run(run()) == [b"\x01\x00", b"\x02\x00"]
+
+    @pytest.mark.parametrize(
+        ("shape", "channels"),
+        [
+            pytest.param((2400,), 1, id="mono"),
+            pytest.param((1, 2400), 1, id="mono-channels-first"),
+            pytest.param((2400, 1), 1, id="mono-channels-last"),
+            pytest.param((2, 2400), 2, id="stereo-channels-first"),
+            pytest.param((2400, 2), 2, id="stereo-channels-last"),
+            pytest.param((1, 2, 2400), 2, id="batched-stereo"),
+        ],
+    )
+    def test_infer_audio_num_channels(self, shape, channels):
+        from vllm_omni.entrypoints.openai.serving_speech import _infer_audio_num_channels
+
+        assert _infer_audio_num_channels(np.zeros(shape, dtype=np.float32)) == channels
 
 
 class TestSpeechBatchAPI:

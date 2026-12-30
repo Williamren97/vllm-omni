@@ -18,7 +18,12 @@ from vllm_omni.entrypoints.openai import generation_jobs as jobs
 from vllm_omni.entrypoints.openai import stores
 from vllm_omni.entrypoints.openai.images import jobs as image_jobs
 from vllm_omni.entrypoints.openai.protocol.jobs import ImageJobRequest, ImageJobResponse
-from vllm_omni.entrypoints.openai.protocol.videos import VideoGenerationRequest, VideoGenerationStatus, VideoResponse
+from vllm_omni.entrypoints.openai.protocol.videos import (
+    VideoError,
+    VideoGenerationRequest,
+    VideoGenerationStatus,
+    VideoResponse,
+)
 from vllm_omni.entrypoints.openai.storage import LocalStorageManager, LocalStorageTTLManager
 from vllm_omni.entrypoints.openai.stores import AsyncDictStore, TaskRegistry
 from vllm_omni.entrypoints.openai.video.generation import helpers as video_generation_helpers
@@ -96,6 +101,26 @@ async def test_failed_generation_is_queryable_and_cannot_be_downloaded(media_sto
         await jobs.download_media_job(job.id, "image")
     assert failed.value.status_code == 422
     assert not media_storage.exists(job.id)
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [
+        pytest.param(None, 500, id="no-error-recorded"),
+        pytest.param(VideoError(code=400, message="bad"), 400, id="lowest-error-code"),
+        pytest.param(VideoError(code=404, message="missing"), 404, id="client-error"),
+        pytest.param(VideoError(code=503, message="busy"), 503, id="server-error"),
+        pytest.param(VideoError(code=200, message="ok"), 500, id="success-code"),
+        pytest.param(VideoError(code=600, message="unknown"), 500, id="out-of-range-code"),
+        pytest.param(VideoError(code="HTTPException", message="413: too large"), 413, id="http-exception-status"),
+        pytest.param(VideoError(code="HTTPException", message="599: timeout"), 599, id="http-exception-highest-code"),
+        pytest.param(VideoError(code="HTTPException", message="302: moved"), 500, id="http-exception-redirect"),
+        pytest.param(VideoError(code="HTTPException", message="bad request"), 500, id="http-exception-no-status"),
+        pytest.param(VideoError(code="invalid_request", message="bad"), 500, id="other-string-code"),
+    ],
+)
+def test_failed_job_status_code_keeps_only_http_error_codes(error, status_code):
+    assert jobs.status_code_for_generation_failure(error) == status_code
 
 
 @pytest.mark.asyncio
